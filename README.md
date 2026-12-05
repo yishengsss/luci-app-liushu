@@ -1,6 +1,26 @@
+<div align="center">
+
 # 流枢 · Liushu
 
-流枢是一个部署在 OpenWrt 路由器上的 LuCI 插件，提供终端管理、按设备统计流量、限速、智能流控和策略分流。采集、存储和策略执行均在路由器上完成。
+**在 OpenWrt 上看清每台设备用了多少流量，并为它设定网络策略。**
+
+简体中文 · [English](README.en.md) · [日本語](README.ja.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](LICENSE)
+[![Platform: OpenWrt](https://img.shields.io/badge/Platform-OpenWrt-0284c7)](#安装)
+[![Interface: LuCI](https://img.shields.io/badge/Interface-LuCI-334155)](#功能)
+
+[快速安装](#ssh-自动部署) · [功能一览](#功能) · [配置与识别范围](#配置与识别范围)
+
+</div>
+
+## 日常使用
+
+- **查用量** · 打开当前终端列表，按设备查看实时速率和当天用量，也可查询历史终端的每日流量。
+- **控带宽** · 分别设置上传、下载上限，也可以勾选多台设备统一限速、分组、暂停或恢复网络。
+- **配策略** · 为设备、分组或匹配到的应用设置优先级、接入规则和 IPv4 出口。
+
+采集、存储和策略执行均在路由器上完成。
 
 ## 功能
 
@@ -48,6 +68,14 @@ make package/luci-app-terminal-center/compile V=s
 - 日账按北京时间计算，流量聚合使用 5 分钟数据桶。设备流量及终端事件保留 90 天，DNS 与 IM 活动保留 7 天。设备数据库位于 `/etc/f50-center/devices.sqlite3`。
 - 私有 MAC 变化后可能产生新记录。应用分类依赖可见的普通 DNS，DoH、DoT、共享 IP 及纯 IP 应用可能无法分类。IM 活动来自 DNS 和连接记录的推断，无法验证账号登录状态。可将 `record_dns` 设为 `0` 后重启服务以关闭 DNS 采集。
 - 固定设备限速基于 nftables 超速丢包。智能流控的上行共用 IFB，下行总量按每个 AP 分别生效。分流适用于新建 IPv4 连接。使用 `direct_fwmark` 时，需提前配置相应系统策略路由。
+
+## 技术组成
+
+| 层 | 实现 |
+| --- | --- |
+| 管理界面 | LuCI 页面通过 rpcd / ubus 读取统计和提交策略。 |
+| 采集与存储 | Python 服务采集无线侧计数及设备发现信息，SQLite 保存历史。 |
+| 流量执行 | nftables 处理计数、固定限速和分流，Linux tc 执行队列流控。 |
 
 ## 许可证
 
