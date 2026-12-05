@@ -97,14 +97,17 @@ function hourlyChart(points) {
 	]);
 }
 
-function detailFacts(device, live) {
+function detailFacts(device, live, identity) {
 	const radio = live.wifi?.[device.mac] || {};
 	const values = [
 		['MAC', device.mac],
-		['类型依据', device.kind_source || (device.kind ? '设备广播或 DHCP 指纹' : '待识别')],
+		['识别名称', device.name || '待识别'],
+		['名称依据', device.name ? identity.name_source || '历史记录，来源未保存' : '待识别'],
+		['类型依据', device.kind_source || (device.kind ? identity.kind_source || '历史记录，来源未保存' : '待识别')],
 		['MAC 厂商', device.vendor || (device.private_mac ? '本地管理地址，无法按前缀识别' : '暂无厂商记录')],
 		[device.online ? 'IPv4' : '上次 IPv4', device.ipv4 || '—'],
 		[device.online ? 'IPv6' : '上次 IPv6', device.ipv6 || '—'],
+		['接入接口', device.online ? radio.interface || '—' : '—'],
 		['无线网络', device.online ? radio.ssid || '—' : '—'],
 		['无线频率', device.online && radio.frequency ? radio.frequency + ' MHz' : '—'],
 		['信号', live.signal?.[device.mac] ? live.signal[device.mac] + ' dBm' : '—'],
@@ -112,6 +115,48 @@ function detailFacts(device, live) {
 		['最后活动', stamp(device.last_seen)]
 	];
 	return E('dl', {'class': 'fc-facts'}, values.map(([label, value]) => E('div', {}, [E('dt', {}, label), E('dd', {}, value)])));
+}
+
+function devicePolicy(device, live, counts) {
+	const configured = !!(device.paused || device.upload || device.download);
+	const rates = device.online && live.counters_ready ? live.rates?.[device.mac] || [0, 0] : null;
+	const directions = [['上传', 'upload', 0], ['下载', 'download', 1]];
+	const items = directions.map(([label, direction, index]) => {
+		const rate = device[direction];
+		const key = (device.paused ? 'pause' : 'limit') + '/' + direction;
+		const configuredText = device.paused ? '已配置暂停' + (rate ? ' · 保留上限 ' + speed(rate * 1000) : '') :
+			rate ? '固定上限 ' + speed(rate * 1000) : '未设固定上限';
+		const counter = counts?.[key];
+		const applied = counter == null ?
+			(device.paused || rate ? ' · 未确认规则已挂载' : '') :
+			' · 已挂载 · 丢弃 ' + numberFormat.format(counter) + ' 包';
+		return E('li', {}, [
+			E('strong', {}, label),
+			E('span', {}, configuredText + applied),
+			E('span', {'class':'fc-muted'}, rates ? '采样速率 ' + speed(rates[index]) : '暂无实时采样')
+		]);
+	});
+	return E('section', {'class':'fc-connection-section'}, [
+		title('h4', '设备固定管控'),
+		E('ul', {'class':'fc-logs'}, items),
+		E('p', {'class':'fc-muted'}, configured ?
+			'丢包计数来自当前内核规则，规则重建后重新累计。其他策略可能同时生效。' :
+			'设备未配置固定管控，仍可能受分组、应用规则或智能流控约束。'),
+		E('a', {href:L.url('admin/terminals/traffic')}, '查看应用策略与全局规则计数')
+	]);
+}
+
+function dnsEvidence(entries) {
+	return E('details', {'class':'fc-connection-section'}, [
+		E('summary', {}, '最近 DNS 观测'),
+		E('p', {'class':'fc-muted'}, '这些记录用于核对域名与地址的关联。实际规则计数见应用与策略页。'),
+		E('ol', {'class':'fc-logs'}, entries.length ? entries.map(entry => E('li', {}, [
+			E('time', {}, stamp(entry.stamp)),
+			E('strong', {}, entry.domain),
+			E('span', {}, entry.address || '—'),
+			E('span', {'class':'fc-muted'}, entry.app || '未分类')
+		])) : [E('li', {}, '暂无 DNS 观测记录')])
+	]);
 }
 
 function dayTotals(rows, selected, onDate) {
@@ -273,6 +318,20 @@ function createCenter(initial) {
 	]);
 	const date = E('input', {type: 'date', value: initial.day || '', 'aria-label': '用量日期'});
 	const report = E('p', {'class': 'fc-muted', role: 'status'});
+	const diagnostics = button('采集诊断', () => {
+		const live = state.live || {};
+		ui.showModal('采集诊断', [
+			E('div', {'class':'fc-root'}, [
+				E('ul', {'class':'fc-logs'}, [
+					E('li', {}, '最近采样 · ' + (live.stamp ? stamp(live.stamp) : '暂无近期采样')),
+					E('li', {}, '受管接口 · ' + (live.interfaces?.join('、') || '当前采样未提供接口')),
+					E('li', {}, 'Wi-Fi 关联 · ' + (live.association_ready ? '已收到关联数据' : '当前采样未确认')),
+					E('li', {}, 'nftables 流量计数 · ' + (live.counters_ready ? '已读取收发计数' : '当前采样未确认'))
+				]),
+				E('div', {'class':'fc-actions'}, [button('关闭', () => ui.hideModal())])
+			])
+		]);
+	});
 	const body = E('tbody');
 	const summary = E('div', {'class': 'fc-summary'});
 	const count = E('p', {'class': 'fc-muted'});
@@ -389,7 +448,9 @@ function createCenter(initial) {
 						close
 					])
 				]),
-				detailFacts(row, state.live || {}),
+				detailFacts(row, state.live || {}, result.identity || {}),
+				devicePolicy(row, state.live || {}, result.fixed_rules),
+				dnsEvidence(result.dns_entries || []),
 				E('div', {'class': 'fc-detail-grid'}, [
 					E('section', {}, [
 						title('h4', state.day + ' · 小时用量'),
@@ -583,7 +644,7 @@ function createCenter(initial) {
 		E('header', {'class':'fc-heading'}, [
 			E('div', {}, [title('h2','终端管理中心'), report]),
 			E('div', {'class':'fc-tools'}, [
-				date, refreshBtn, exportBtn
+				date, refreshBtn, exportBtn, diagnostics
 			])
 		]),
 		summary,

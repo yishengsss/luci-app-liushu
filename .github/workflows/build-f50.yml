@@ -1,0 +1,34 @@
+name: Build F50 APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Build with OpenWrt 25.12.5 SDK
+        uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
+        env:
+          ARCH: armsr-armv8-25.12.5
+          CONTAINER: ghcr.io/openwrt/sdk
+          PACKAGES: luci-app-terminal-center
+          NO_REFRESH_CHECK: "1"
+      - name: Collect APK and checksum
+        run: |
+          mkdir dist
+          mapfile -t packages < <(find bin -type f -name 'luci-app-terminal-center-*.apk')
+          test "${#packages[@]}" -eq 1
+          cp "${packages[0]}" dist/
+          cd dist
+          sha256sum ./*.apk > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: liushu-f50-apk
+          path: dist/
+          if-no-files-found: error

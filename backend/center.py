@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS devices(
  last_seen INTEGER NOT NULL, online INTEGER NOT NULL DEFAULT 0, upload INTEGER NOT NULL DEFAULT 0,
  download INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS device_identity(
+ mac TEXT PRIMARY KEY, name_source TEXT NOT NULL, kind_source TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS usage(
  mac TEXT NOT NULL, bucket INTEGER NOT NULL, up4 INTEGER NOT NULL, down4 INTEGER NOT NULL,
  up6 INTEGER NOT NULL, down6 INTEGER NOT NULL, PRIMARY KEY(mac, bucket)
@@ -170,9 +173,9 @@ def replace_policy(conn):
             for row in rows:
                 condition = f'{head} ether {mac_field} {row["mac"]} ether type {{ ip, ip6 }}'
                 if row['paused']:
-                    rules.append(f'{condition} counter drop')
+                    rules.append(f'{condition} counter drop comment "pause/{row["mac"]}/{field}"')
                 elif row[field]:
-                    rules.append(f'{condition} limit rate over {row[field] * 125} bytes/second burst 32 kbytes counter drop')
+                    rules.append(f'{condition} limit rate over {row[field] * 125} bytes/second burst 32 kbytes counter drop comment "limit/{row["mac"]}/{field}"')
     nft_submit(rules)
 
 
@@ -243,6 +246,15 @@ def active_clients(interfaces):
     return (clients if response or not interfaces else None), radios
 
 
+def record_identity(conn, mac, name_source, kind_source):
+    if name_source or kind_source:
+        conn.execute("""INSERT INTO device_identity VALUES(?,?,?)
+          ON CONFLICT(mac) DO UPDATE SET
+          name_source=COALESCE(NULLIF(excluded.name_source,''),name_source),
+          kind_source=COALESCE(NULLIF(excluded.kind_source,''),kind_source)""",
+                     (mac, name_source, kind_source))
+
+
 def collect_dhcp():
     with socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_UDP) as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, lan_device().encode() + b'\0')
@@ -261,6 +273,7 @@ def collect_dhcp():
                 conn.execute("""INSERT INTO devices(mac,name,kind,first_seen,last_seen) VALUES(?,?,?,?,?)
                   ON CONFLICT(mac) DO UPDATE SET name=COALESCE(NULLIF(excluded.name,''),name),
                   kind=COALESCE(NULLIF(excluded.kind,''),kind)""", (mac, name, kind, now, now))
+                record_identity(conn, mac, 'DHCP 主机名' if name else '', 'DHCP 指纹' if kind else '')
 
 
 def identities(advertised):
@@ -279,13 +292,16 @@ def identities(advertised):
         if owners.get(ip, mac) == mac:
             result[mac].setdefault('ipv4', ip)
             result[mac]['name'] = name
+            result[mac]['name_source'] = 'DHCP 租约'
     for mac, values in result.items():
         ip = values.get('ipv4')
         dns_sd = advertised.get(ip, {}) if owners.get(ip) == mac else {}
         if not values.get('name') and dns_sd.get('name'):
             values['name'] = dns_sd['name']
+            values['name_source'] = 'mDNS 广播'
         if dns_sd.get('kind'):
             values['kind'] = dns_sd['kind']
+            values['kind_source'] = 'mDNS 服务或型号指纹'
     return result
 
 
@@ -320,6 +336,7 @@ def update(conn, active, facts, deltas, now):
           kind=COALESCE(NULLIF(excluded.kind,''),kind), ipv4=COALESCE(NULLIF(excluded.ipv4,''),ipv4), ipv6=COALESCE(NULLIF(excluded.ipv6,''),ipv6),
           last_seen=excluded.last_seen, online=excluded.online""",
                      (mac, info.get('name', ''), info.get('kind', ''), info.get('ipv4', ''), info.get('ipv6', ''), now, now, online))
+        record_identity(conn, mac, info.get('name_source', ''), info.get('kind_source', ''))
         if online and (not state or not state['online']):
             conn.execute("INSERT INTO events(mac,stamp,action) VALUES(?,?,'online')", (mac, now))
     if active is not None:
@@ -473,7 +490,8 @@ def run():
         signal_data = {mac: value['signal'] for mac, value in (active or {}).items()
                        if isinstance(value.get('signal'), int) and value['signal'] < 0}
         write_runtime({'stamp': now, 'rates': rates, 'wifi': wifi, 'signal': signal_data,
-                       'interfaces': interfaces})
+                       'interfaces': interfaces, 'counters_ready': snapshot is not None,
+                       'association_ready': bool(interfaces) and active is not None})
         previous, generation, sampled = counters, current_generation, now
         time.sleep(max(0.1, SAMPLE - (time.monotonic() - started)))
 
@@ -521,7 +539,7 @@ def get_rows(conn, args):
                 row['kind'] = hint
                 row['kind_source'] = '根据近期访问的多个系统服务推测'
     live = read_runtime()
-    return {'day': day, 'devices': rows, 'live': {key: live[key] for key in ('stamp','rates','wifi','signal') if key in live}}
+    return {'day': day, 'devices': rows, 'live': {key: live[key] for key in ('stamp','rates','wifi','signal','interfaces','counters_ready','association_ready') if key in live}}
 
 
 def get_detail(conn, args):
@@ -544,7 +562,28 @@ def get_detail(conn, args):
     device = conn.execute('SELECT ipv4,ipv6,online FROM devices WHERE mac=?', (mac,)).fetchone()
     online = device and device['online']
     connections = lookup((device['ipv4'], device['ipv6'])) if online else None
-    return {'hourly': hourly, 'daily': daily, 'events': recent, 'connections': connections}
+    identity = conn.execute('SELECT name_source,kind_source FROM device_identity WHERE mac=?', (mac,)).fetchone()
+    dns_entries = [dict(row) for row in conn.execute(
+        'SELECT stamp, domain, app, address FROM dns_log WHERE mac=? ORDER BY stamp DESC, id DESC LIMIT 12', (mac,))]
+    return {'hourly': hourly, 'daily': daily, 'events': recent, 'connections': connections,
+            'identity': dict(identity) if identity else {}, 'fixed_rules': device_policy_counters(mac),
+            'dns_entries': dns_entries}
+
+
+def device_policy_counters(mac):
+    table = as_json('/usr/sbin/nft', '-j', 'list', 'table', 'netdev', POLICY)
+    if table is None:
+        return None
+    counts = {}
+    for item in table.get('nftables', []):
+        rule = item.get('rule', {})
+        comment = rule.get('comment', '').split('/')
+        if len(comment) != 3 or comment[1] != mac:
+            continue
+        key = comment[0] + '/' + comment[2]
+        counts[key] = counts.get(key, 0) + sum(
+            expr.get('counter', {}).get('packets', 0) for expr in rule.get('expr', []))
+    return counts
 
 
 def check_mac(value):

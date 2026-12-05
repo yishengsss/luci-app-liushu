@@ -64,7 +64,7 @@ for page in traffic smart journal; do
     stage_file "$source_dir/luci/f50-$page.js" "www/luci-static/resources/view/terminal-center/$page.js" 644
 done
 
-tar -C "$stage" -cf "$stage.bundle" .
+COPYFILE_DISABLE=1 tar -C "$stage" -cf "$stage.bundle" .
 mv "$stage.bundle" "$stage/bundle.tar"
 remote_stage=$(ssh -o BatchMode=yes "$target" 'mktemp -d /tmp/liushu.XXXXXX')
 case "$remote_stage" in /tmp/liushu.*) ;; *) exit 1 ;; esac
