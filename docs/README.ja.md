@@ -4,9 +4,9 @@
 
 **OpenWrt で端末ごとの通信量を確認し、帯域と接続ポリシーを管理。**
 
-[简体中文](README.md) · [English](README.en.md) · 日本語
+[简体中文](../README.md) · [English](README.en.md) · 日本語
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](../LICENSE)
 [![Platform: OpenWrt](https://img.shields.io/badge/Platform-OpenWrt-0284c7)](#インストール)
 [![Interface: LuCI](https://img.shields.io/badge/Interface-LuCI-334155)](#主な機能)
 
@@ -65,4 +65,4 @@ make package/luci-app-terminal-center/compile V=s
 
 ## ライセンス
 
-ソースコードは [MIT ライセンス](LICENSE) で公開しています。別途導入する端末識別データには、それぞれの利用条件が適用されます。
+ソースコードは [MIT ライセンス](../LICENSE) で公開しています。別途導入する端末識別データには、それぞれの利用条件が適用されます。

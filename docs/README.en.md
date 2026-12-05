@@ -4,9 +4,9 @@
 
 **See how much traffic each device uses and manage its network policy on OpenWrt.**
 
-[简体中文](README.md) · English · [日本語](README.ja.md)
+[简体中文](../README.md) · English · [日本語](README.ja.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](../LICENSE)
 [![Platform: OpenWrt](https://img.shields.io/badge/Platform-OpenWrt-0284c7)](#installation)
 [![Interface: LuCI](https://img.shields.io/badge/Interface-LuCI-334155)](#features)
 
@@ -65,4 +65,4 @@ The SDK determines the package format. The service is `f50-center` and its UCI c
 
 ## License
 
-Project source code is available under the [MIT License](LICENSE). Imported identification data remains subject to its own terms.
+Project source code is available under the [MIT License](../LICENSE). Imported identification data remains subject to its own terms.

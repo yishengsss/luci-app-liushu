@@ -4,7 +4,7 @@
 
 **在 OpenWrt 上看清每台设备用了多少流量，并为它设定网络策略。**
 
-简体中文 · [English](README.en.md) · [日本語](README.ja.md)
+简体中文 · [English](docs/README.en.md) · [日本語](docs/README.ja.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2563eb)](LICENSE)
 [![Platform: OpenWrt](https://img.shields.io/badge/Platform-OpenWrt-0284c7)](#安装)

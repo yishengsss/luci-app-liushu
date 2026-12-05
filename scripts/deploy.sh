@@ -46,22 +46,22 @@ stage_file() {
     chmod "$3" "$stage/$2"
 }
 for file in center.py connections.py dhcp_identity.py mdns_identity.py traffic.py smart.py applications.py device_catalog.py; do
-    stage_file "$source_dir/$file" "usr/libexec/f50-center/$file" 644
+    stage_file "$source_dir/backend/$file" "usr/libexec/f50-center/$file" 644
 done
 if [ -n "$catalog" ]; then
     gzip -t "$catalog"
     stage_file "$catalog" usr/libexec/f50-center/device-identification.json.gz 644
 fi
-stage_file "$source_dir/f50-center.init" etc/init.d/f50-center 755
-stage_file "$source_dir/terminal_center.config" etc/config/terminal_center 600
-stage_file "$source_dir/f50.center.rpc" usr/libexec/rpcd/f50.center 755
-stage_file "$source_dir/luci-app-f50-center-menu.json" usr/share/luci/menu.d/luci-app-f50-center.json 644
-stage_file "$source_dir/luci-app-f50-center-acl.json" usr/share/rpcd/acl.d/luci-app-f50-center.json 644
+stage_file "$source_dir/openwrt/f50-center.init" etc/init.d/f50-center 755
+stage_file "$source_dir/openwrt/terminal_center.config" etc/config/terminal_center 600
+stage_file "$source_dir/openwrt/f50.center.rpc" usr/libexec/rpcd/f50.center 755
+stage_file "$source_dir/openwrt/luci-app-f50-center-menu.json" usr/share/luci/menu.d/luci-app-f50-center.json 644
+stage_file "$source_dir/openwrt/luci-app-f50-center-acl.json" usr/share/rpcd/acl.d/luci-app-f50-center.json 644
 for file in f50-center.js f50-center.css; do
-    stage_file "$source_dir/$file" "www/luci-static/resources/view/$file" 644
+    stage_file "$source_dir/luci/$file" "www/luci-static/resources/view/$file" 644
 done
 for page in traffic smart journal; do
-    stage_file "$source_dir/f50-$page.js" "www/luci-static/resources/view/terminal-center/$page.js" 644
+    stage_file "$source_dir/luci/f50-$page.js" "www/luci-static/resources/view/terminal-center/$page.js" 644
 done
 
 tar -C "$stage" -cf "$stage.bundle" .
