@@ -1,0 +1,10 @@
+#!/bin/sh
+case "$1:$2" in
+	list:)
+		echo '{"overview":{"date":""},"journal":{"kind":"","query":"","mac":""},"batch":{"action":"","members":"","category":"","upload":0,"download":0},"traffic":{},"smart":{},"save_smart":{"data":""},"save_traffic":{"data":""},"detail":{"mac":"","date":""},"set_limits":{"mac":"","upload":0,"download":0},"configure":{"mac":"","alias":"","category":"","note":"","upload":0,"download":0,"paused":false}}'
+		;;
+	call:overview|call:detail|call:configure|call:set_limits|call:traffic|call:save_traffic|call:smart|call:save_smart|call:batch|call:journal)
+		exec /usr/bin/python3 -B /usr/libexec/f50-center/center.py "$2"
+		;;
+	*) exit 1 ;;
+esac

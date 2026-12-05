@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+*.log
+*.bak
+*.tar*
+*.ipk
+*.apk
+.env*
+.codex/
+AGENTS.md
+MEMORY.md
+device-identification.json.gz

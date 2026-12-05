@@ -1,0 +1,27 @@
+{
+  "luci-app-f50-center": {
+    "description": "View F50 terminals and manage their own bandwidth policies",
+    "read": {
+      "ubus": {
+        "f50.center": [
+          "overview",
+          "detail",
+          "traffic",
+          "smart",
+          "journal"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "f50.center": [
+          "configure",
+          "save_traffic",
+          "save_smart",
+          "batch",
+          "set_limits"
+        ]
+      }
+    }
+  }
+}
