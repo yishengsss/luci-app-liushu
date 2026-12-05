@@ -12,6 +12,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Stage package feed
+        run: |
+          mkdir -p "$RUNNER_TEMP/feed/luci-app-terminal-center"
+          git archive HEAD Makefile LICENSE backend luci openwrt |
+            tar -xf - -C "$RUNNER_TEMP/feed/luci-app-terminal-center"
+          echo "FEED_DIR=$RUNNER_TEMP/feed" >> "$GITHUB_ENV"
       - name: Build with OpenWrt 25.12.5 SDK
         uses: openwrt/gh-action-sdk@f5813d30eeef3534b58ac7e79c5d8842b6035434
         env:
