@@ -64,7 +64,9 @@ make package/luci-app-terminal-center/compile V=s
 
 ## 已有版本升级
 
-本教程适用于已经在 OpenWrt 上运行流枢的用户。F50 的 LAN 转接网口支持从提交 [26c1dad](https://github.com/yishengsss/luci-app-liushu/commit/26c1dad) 开始提供。**现有 1.2.0 Release APK 早于这项改动**，需要升级 LAN 网口功能时，请使用下面的源码部署方式，或安装明确包含该改动的新版本 APK。
+F50 的 LAN 转接网口支持已打包进 **1.2.1**。已通过 APK 安装的 F50 用户可以直接下载新版。通过 SSH 脚本安装的用户可按下面的命令更新源码。
+
+[下载 F50 1.2.1 APK](https://github.com/yishengsss/luci-app-liushu/releases/download/v1.2.1/luci-app-terminal-center-1.2.1-r1.apk) · [发布说明和 SHA256 校验](https://github.com/yishengsss/luci-app-liushu/releases/tag/v1.2.1)
 
 ### 1. 选择升级方式
 
@@ -105,7 +107,7 @@ git pull --ff-only
 从 [GitHub Releases](https://github.com/yishengsss/luci-app-liushu/releases) 下载比已装版本更新的 APK 及 `SHA256SUMS`，先在下载目录运行 `shasum -a 256 -c SHA256SUMS` 校验。把 APK 上传到路由器 `/tmp`，将命令中的文件名替换成实际文件名。
 
 ```sh
-apk add --allow-untrusted /tmp/下载的文件名.apk
+apk add --allow-untrusted /tmp/luci-app-terminal-center-1.2.1-r1.apk
 /etc/init.d/f50-center enable
 /etc/init.d/f50-center restart
 /etc/init.d/rpcd restart
