@@ -128,6 +128,23 @@ def wifi_interfaces():
     return sorted(devices)
 
 
+def managed_interfaces(wifi=None):
+    wireless = set(wifi_interfaces() if wifi is None else wifi)
+    lan = Path('/sys/class/net', lan_device())
+    bridge_ports = lan / 'brif'
+    if not bridge_ports.is_dir():
+        return sorted(wireless | ({lan.name} if lan.is_dir() else set()))
+    try:
+        ports = list(bridge_ports.iterdir())
+    except FileNotFoundError:
+        return sorted(wireless)
+    for port in ports:
+        device = Path('/sys/class/net', interface_name(port.name))
+        if device.exists() and not (device / 'phy80211').exists() and not (device / 'wireless').exists():
+            wireless.add(device.name)
+    return sorted(wireless)
+
+
 def apply_monitor(interfaces):
     rules = [f'delete table netdev {METRICS}'] if table_exists(METRICS) else []
     rules.append(f'add table netdev {METRICS}')
@@ -151,9 +168,9 @@ def replace_policy(conn):
         return
     links = as_json('ip', '-j', 'addr', 'show', 'dev', lan_device(), default=[])
     addresses = [entry for link in links for entry in link.get('addr_info', [])]
-    interfaces = wifi_interfaces()
+    interfaces = managed_interfaces()
     if not interfaces:
-        raise ValueError('没有可管理的 AP 接口')
+        raise ValueError('没有可管理的 LAN 接口')
     rules.append(f'add table netdev {POLICY}')
     for index, device in enumerate(interfaces):
         for field, hook, mac_field, ip_field, port_field in [
@@ -429,7 +446,7 @@ def run():
         conn.execute('PRAGMA journal_mode=WAL')
         conn.executescript(SCHEMA + applications.SCHEMA)
         conn.execute("UPDATE devices SET name='' WHERE instr(name, char(65533)) > 0")
-        if wifi_interfaces():
+        if managed_interfaces():
             replace_policy(conn)
         initial = conn.execute('SELECT * FROM sampler WHERE id=1').fetchone()
     Thread(target=collect_dhcp, daemon=True).start()
@@ -455,7 +472,8 @@ def run():
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
                 print(f'Traffic policy: {error}', file=sys.stderr, flush=True)
             next_traffic = now + 10
-        interfaces = wifi_interfaces()
+        wifi_ports = wifi_interfaces()
+        interfaces = managed_interfaces(wifi_ports)
         snapshot = read_counters(interfaces) if interfaces else None
         if snapshot is None and interfaces:
             apply_monitor(interfaces)
@@ -471,9 +489,11 @@ def run():
                 delta = [max(0, totals.get(field, 0) - old.get(field, 0)) for field in FIELDS]
                 if any(delta):
                     deltas[mac] = delta
-        associated, wifi = active_clients(interfaces)
+        associated, wifi = active_clients(wifi_ports)
         neighbors = as_json('ip', '-j', 'neigh', 'show', 'dev', lan_device())
         lan = lan_clients(neighbors or [])
+        for mac in deltas:
+            lan.setdefault(mac, {})
         active = {**lan, **(associated or {})}
         if now >= renew_discovery:
             try:
@@ -503,7 +523,7 @@ def run():
                        if isinstance(value.get('signal'), int) and value['signal'] < 0}
         write_runtime({'stamp': now, 'rates': rates, 'wifi': wifi, 'signal': signal_data,
                        'interfaces': interfaces, 'counters_ready': snapshot is not None,
-                       'association_ready': bool(interfaces) and associated is not None,
+                       'association_ready': bool(wifi_ports) and associated is not None,
                        'neighbor_ready': neighbors is not None,
                        'lan_clients': sorted(lan.keys() - wifi.keys())})
         previous, generation, sampled = counters, current_generation, now
@@ -742,7 +762,7 @@ def egress():
                        if addr.get('family') in ('inet', 'inet6')})
     return {'direct': direct, 'device': device, 'network': wan, 'dns': dns, 'mark': mark, 'lan_prefixes': prefixes,
             'adapter': 'OpenBox' if openbox and not manual else '自定义标记' if manual else '',
-            'lan': lan, 'interfaces': wifi_interfaces()}
+            'lan': lan, 'interfaces': managed_interfaces()}
 
 
 def traffic_groups(conn):

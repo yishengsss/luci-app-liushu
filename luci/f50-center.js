@@ -119,7 +119,7 @@ function detailFacts(device, live, identity) {
 
 function devicePolicy(device, live, counts) {
 	const configured = !!(device.paused || device.upload || device.download);
-	const rates = device.online && live.counters_ready && !live.lan_clients?.includes(device.mac) ? live.rates?.[device.mac] || [0, 0] : null;
+	const rates = device.online && live.counters_ready ? live.rates?.[device.mac] || [0, 0] : null;
 	const directions = [['上传', 'upload', 0], ['下载', 'download', 1]];
 	const items = directions.map(([label, direction, index]) => {
 		const rate = device[direction];
@@ -576,7 +576,7 @@ function createCenter(initial) {
 				E('td', {'class': 'fc-address'}, [E('span', {}, (row.online || !(row.ipv4 || row.ipv6) ? '' : '上次 ') + (row.ipv4 || row.ipv6 || '—')), E('small', {}, row.mac)]),
 				E('td', {'class': 'fc-status'}, badge(row.online ? '在线' : '离线', row.online ? 'fc-green' : '')),
 				historical ? E('td', {'data-label':'最后活动'}, stamp(row.last_seen)) :
-					E('td', {'data-label':'下行 / 上行速率'}, state.live?.lan_clients?.includes(row.mac) ? '未采集' : [E('span', {'class':'fc-blue'}, '↓ ' + speed(rate[1])), E('small', {'class':'fc-green'}, '↑ ' + speed(rate[0]))]),
+					E('td', {'data-label':'下行 / 上行速率'}, state.live?.counters_ready ? [E('span', {'class':'fc-blue'}, '↓ ' + speed(rate[1])), E('small', {'class':'fc-green'}, '↑ ' + speed(rate[0]))] : '未采集'),
 				E('td', {'data-label':'当日用量'}, [E('strong', {}, bytes(down(row) + up(row))), E('small', {}, '↓ ' + bytes(down(row)) + ' · ↑ ' + bytes(up(row)))]),
 				E('td', {'class':'fc-policy'}, E('div',{'class':'fc-policy-layout'},[
 					E('div',{'class':'fc-policy-summary'},limits),
