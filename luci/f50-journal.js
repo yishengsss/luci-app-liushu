@@ -13,7 +13,7 @@ const selectedMac=/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(requested)?requested:
 
 function time(value){return value?format.format(Number(value)*1000):'—';}
 
-function panel(initial,inventory){
+function panel(inventory){
 	let kind='terminal';
 	let serial=0;
 	const rows=E('tbody');
@@ -49,7 +49,8 @@ function panel(initial,inventory){
 		const status=result.truncated?' · 仅显示最近 250 条':'';
 		notice.textContent=(kind!=='terminal'&&!result.observer?'DNS 观察服务未启用 · ':'')+result.records.length+' 条'+status;
 		dom.content(rows,result.records.length?result.records.map(record=>{
-			const endpoint=[E('strong',{},record.device),record.device!==record.mac?E('small',{},record.mac):null];
+			const endpoint=[E('strong',{},record.device)];
+			if(record.device!==record.mac)endpoint.push(E('small',{},record.mac));
 			const app=result.apps[record.app]||record.app||'未分类';
 			const cells=kind==='terminal'?[time(record.stamp),endpoint,statuses[record.action]||record.action,record.detail||'—']:
 				kind==='dns'?[time(record.stamp),endpoint,record.domain,app,record.address||'—']:
@@ -72,7 +73,7 @@ function panel(initial,inventory){
 	const form=E('form',{'class':'fc-filter'},[query,device,search]);
 	form.addEventListener('submit',event=>{event.preventDefault();refresh();});
 	device.addEventListener('change',refresh);
-	draw(initial);
+	refresh();
 	return E('main',{'class':'fc-root fl-root'},[
 		E('link',{rel:'stylesheet',href:L.resource('view/f50-center.css')}),
 		E('header',{'class':'fc-heading'},[E('h2',{},'日志中心'),scope]),
@@ -85,9 +86,9 @@ function panel(initial,inventory){
 }
 
 return view.extend({
-	load(){return Promise.all([fetchLog('terminal','',selectedMac),fetchInventory('')]);},
-	render([initial,inventory]){
-		try{return panel(initial,inventory);}
+	load(){return fetchInventory('').catch(()=>({devices:[]}));},
+	render(inventory){
+		try{return panel(inventory);}
 		catch(error){return E('p',{},'无法打开日志中心 · '+error.message);}
 	},
 	handleSave:null,handleSaveApply:null,handleReset:null

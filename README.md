@@ -134,6 +134,19 @@ logread -e f50-center
 
 升级后若需要恢复旧代码，SSH 脚本输出的备份目录按路由器原路径保存被替换的文件。应先核对备份和当前版本，再恢复对应文件并重启服务。APK 安装的用户也可以使用此前保存的 APK 回退。
 
+### 日志中心提示 `f50.center/journal Object not found`
+
+在出现报错的路由器上通过 SSH 执行：
+
+```sh
+ubus -v list f50.center
+ubus call f50.center journal '{"kind":"terminal","query":"","mac":""}'
+```
+
+- 如果找不到 `f50.center` 或列表缺少 `journal`，先检查 `ls -l /usr/libexec/rpcd/f50.center`。如果文件存在且可执行，运行 `/etc/init.d/rpcd restart`，等待几秒后重复检查，再重新登录 LuCI。
+- 如果文件缺失，或重启后仍没有 `journal`，按上面的升级步骤重新部署与当前页面匹配的版本。
+- 如果 SSH 调用成功而页面仍报错，重新登录 LuCI 并刷新。反馈时附上固件版本、流枢安装版本，以及第一条命令的输出即可。第二条命令会返回实际设备日志，无需公开。
+
 ## 配置与识别范围
 
 - 默认使用 `lan` 和 `wan`，从 LAN 网桥发现 hostapd AP。可用 `wifi_interfaces` 指定受管无线接口，或按需修改 `lan_network` 和 `wan_network`。修改后运行 `/etc/init.d/f50-center restart`。
