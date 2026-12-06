@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS usage(
  up6 INTEGER NOT NULL, down6 INTEGER NOT NULL, PRIMARY KEY(mac, bucket)
 );
 CREATE INDEX IF NOT EXISTS usage_bucket ON usage(bucket);
+CREATE TABLE IF NOT EXISTS usage_presence(
+ mac TEXT NOT NULL, bucket INTEGER NOT NULL, PRIMARY KEY(mac, bucket)
+);
+CREATE INDEX IF NOT EXISTS usage_presence_bucket ON usage_presence(bucket);
 CREATE TABLE IF NOT EXISTS events(
  id INTEGER PRIMARY KEY, mac TEXT NOT NULL, stamp INTEGER NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
 );
@@ -504,6 +508,9 @@ def run():
         facts = identities(advertised, neighbors or [])
         with database() as conn:
             update(conn, active, facts, deltas, now, absence_known=associated is not None and neighbors is not None)
+            if snapshot and generation == current_generation and now - sampled <= SAMPLE * 3:
+                conn.executemany('INSERT OR IGNORE INTO usage_presence VALUES(?,?)',
+                                 ((mac, now - now % BUCKET) for mac in active))
             if now >= next_im:
                 observe_im(conn,facts)
                 next_im = now + 20
@@ -512,6 +519,7 @@ def run():
             if now >= clean_at:
                 cutoff = now - 90 * 86400
                 conn.execute('DELETE FROM usage WHERE bucket < ?', (cutoff,))
+                conn.execute('DELETE FROM usage_presence WHERE bucket < ?', (cutoff,))
                 conn.execute('DELETE FROM events WHERE stamp < ?', (cutoff,))
                 conn.execute('DELETE FROM dns_binding WHERE expires < ?', (now,))
                 conn.execute('DELETE FROM dns_log WHERE stamp < ? OR id < (SELECT COALESCE(MAX(id),0)-20000 FROM dns_log)', (now-7*86400,))
@@ -576,18 +584,36 @@ def get_rows(conn, args):
     return {'day': day, 'devices': rows, 'live': {key: live[key] for key in ('stamp','rates','wifi','signal','interfaces','counters_ready','association_ready','neighbor_ready','lan_clients') if key in live}}
 
 
+def usage_range(conn, args):
+    mac = check_mac(args.get('mac'))
+    first = dt.date.fromisoformat(args.get('start') or '')
+    last = dt.date.fromisoformat(args.get('end') or '')
+    count = (last - first).days + 1
+    if not 1 <= count <= 90:
+        raise ValueError('请选择最多 90 天的有效日期范围')
+    _, start = selected_day(first.isoformat())
+    end = start + count * 86400
+    params = (start, mac, start, end)
+    totals = {row['day_index']: row for row in conn.execute("""SELECT (bucket-?)/86400 day_index,
+      SUM(up4+up6) upload, SUM(down4+down6) download FROM usage
+      WHERE mac=? AND bucket>=? AND bucket<? GROUP BY day_index""", params)}
+    observed = dict(conn.execute("""SELECT (bucket-?)/86400 day_index, COUNT(*) FROM usage_presence
+      WHERE mac=? AND bucket>=? AND bucket<? GROUP BY day_index""", params))
+    days = []
+    for index in range(count):
+        row = totals.get(index)
+        slots = observed.get(index, 0)
+        days.append({'date': (first + dt.timedelta(days=index)).isoformat(),
+                     'upload': row['upload'] if row else 0, 'download': row['download'] if row else 0,
+                     'recorded': row is not None or slots > 0, 'observed_slots': slots})
+    return {'days': days}
+
+
 def get_detail(conn, args):
     mac = check_mac(args.get('mac'))
     day, start = selected_day(args.get('date'))
-    week_start = start - 6*86400
-    daily_results = conn.execute("""SELECT CAST((bucket-?)/86400 AS INTEGER) day_index,
-      SUM(up4)+SUM(up6) upload, SUM(down4)+SUM(down6) download FROM usage
-      WHERE mac=? AND bucket >= ? AND bucket < ? GROUP BY day_index ORDER BY day_index""",
-                                 (week_start, mac, week_start, start+86400)).fetchall()
-    totals = {row['day_index']: (row['upload'], row['download']) for row in daily_results}
-    daily = [{'date': (dt.date.fromisoformat(day) - dt.timedelta(days=6-index)).isoformat(),
-              'upload': totals.get(index, (0,0))[0], 'download': totals.get(index, (0,0))[1],
-              'recorded': index in totals} for index in range(7)]
+    week_start = (dt.date.fromisoformat(day) - dt.timedelta(days=6)).isoformat()
+    daily = usage_range(conn, {'mac': mac, 'start': week_start, 'end': day})['days']
     hourly = [dict(row) for row in conn.execute("""SELECT CAST((bucket-?)/3600 AS INTEGER) hour,
       SUM(up4) up4,SUM(down4) down4,SUM(up6) up6,SUM(down6) down6 FROM usage
       WHERE mac=? AND bucket >= ? AND bucket < ? GROUP BY hour ORDER BY hour""", (start, mac, start, start+86400))]
@@ -952,7 +978,7 @@ def main():
         smart.cleanup()
         SMART_KEY.unlink(missing_ok=True)
         return
-    handlers = {'overview': get_rows, 'detail': get_detail, 'configure': set_policy, 'set_limits': set_limits, 'traffic': traffic_status, 'save_traffic': traffic_save, 'smart': smart_status, 'save_smart': smart_save, 'batch': batch_devices, 'journal': journal}
+    handlers = {'overview': get_rows, 'detail': get_detail, 'usage_range': usage_range, 'configure': set_policy, 'set_limits': set_limits, 'traffic': traffic_status, 'save_traffic': traffic_save, 'smart': smart_status, 'save_smart': smart_save, 'batch': batch_devices, 'journal': journal}
     try:
         args = json.load(sys.stdin)
         with database() as conn:

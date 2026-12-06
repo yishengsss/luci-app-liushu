@@ -6,6 +6,7 @@
 
 const overview = rpc.declare({object: 'f50.center', method: 'overview', params: ['date']});
 const detail = rpc.declare({object: 'f50.center', method: 'detail', params: ['mac', 'date']});
+const usageRange = rpc.declare({object:'f50.center', method:'usage_range', params:['mac','start','end']});
 const batch = rpc.declare({object:'f50.center', method:'batch', params:['action','members','category','upload','download']});
 const setLimits = rpc.declare({object:'f50.center', method:'set_limits', params:['mac','upload','download']});
 const configure = rpc.declare({
@@ -54,22 +55,27 @@ function badge(text, tone) {
 	return E('span', {'class': 'fc-badge ' + (tone || '')}, text);
 }
 
-function csv(rows, date) {
+function downloadCsv(filename, head, rows) {
 	const safe = value => {
 		let s = String(value ?? '');
 		if (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(s))
 			s = "'" + s;
 		return '"' + s.replace(/"/g, '""') + '"';
 	};
-	const head = ['北京时间日期', '设备', '分组', '类型', 'IPv4', 'IPv6', 'MAC', 'IPv4上传字节', 'IPv4下载字节', 'IPv6上传字节', 'IPv6下载字节'];
-	const lines = rows.map(row => [date, name(row), row.category, row.kind, row.ipv4,
-		row.ipv6, row.mac, row.up4, row.down4, row.up6, row.down6].map(safe).join(','));
-	const url = URL.createObjectURL(new Blob(['\uFEFF' + [head.join(','), ...lines].join('\r\n')], {type: 'text/csv;charset=utf-8'}));
-	const link = E('a', {href: url, download: 'F50-终端用量-' + date + '.csv'});
+	const data = [head, ...rows].map(row => row.map(safe).join(',')).join('\r\n');
+	const url = URL.createObjectURL(new Blob(['\uFEFF' + data], {type: 'text/csv;charset=utf-8'}));
+	const link = E('a', {href: url, download: filename});
 	document.body.appendChild(link);
 	link.click();
 	link.remove();
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function csv(rows, date) {
+	downloadCsv('F50-终端用量-' + date + '.csv',
+		['北京时间日期', '设备', '分组', '类型', 'IPv4', 'IPv6', 'MAC', 'IPv4上传字节', 'IPv4下载字节', 'IPv6上传字节', 'IPv6下载字节'],
+		rows.map(row => [date, name(row), row.category, row.kind, row.ipv4,
+			row.ipv6, row.mac, row.up4, row.down4, row.up6, row.down6]));
 }
 
 function hourlyChart(points) {
@@ -173,6 +179,59 @@ function dayTotals(rows, selected, onDate) {
 			E('small',{'class':'fc-muted'},row.recorded ? bytes(row.upload+row.download) : '无记录')
 		]);
 	}));
+}
+
+function ledger(device, initial, selected, onDate) {
+	let rows = initial;
+	const start = E('input', {type:'date', required:'', value:initial[0]?.date || selected});
+	const end = E('input', {type:'date', required:'', value:selected});
+	const totals = E('p', {'class':'fc-muted', role:'status'});
+	const results = E('div');
+	const submit = E('button', {type:'submit', 'class':'fc-button fc-primary'}, '查询');
+	const exportButton = button('导出 CSV', () => downloadCsv(
+		'流枢-' + device.mac.replace(/:/g, '-') + '-' + rows[0].date + '-' + rows.at(-1).date + '.csv',
+		['北京时间日期', '设备', 'MAC', '上传字节', '下载字节', '在线采样时段数'],
+		rows.map(row => [row.date, name(device), device.mac, row.recorded ? row.upload : '',
+			row.recorded ? row.download : '', row.observed_slots || ''])));
+	const form = E('form', {'class':'fc-actions'}, [formField('开始日期', start), formField('结束日期', end), submit, exportButton]);
+
+	function render() {
+		const upSum = rows.reduce((sum,row) => sum + row.upload, 0);
+		const downSum = rows.reduce((sum,row) => sum + row.download, 0);
+		totals.textContent = '上传 ' + bytes(upSum) + ' · 下载 ' + bytes(downSum) +
+			' · ' + rows.filter(row => row.recorded).length + '/' + rows.length + ' 天有记录';
+		exportButton.disabled = !rows.length;
+		dom.content(results, E('div', {'class':'fc-connections'}, E('table', {'class':'fc-table'}, [
+			E('thead', {}, E('tr', {}, ['日期','上传','下载','在线采样'].map(label => E('th', {scope:'col'}, label)))),
+			E('tbody', {}, rows.map(row => E('tr', {}, [
+				E('td', {}, button(row.date, () => onDate(row.date), row.date === selected)),
+				E('td', {'data-label':'上传'}, row.recorded ? bytes(row.upload) : '无记录'),
+				E('td', {'data-label':'下载'}, row.recorded ? bytes(row.download) : '无记录'),
+				E('td', {'data-label':'在线采样'}, row.observed_slots ? row.observed_slots + ' 个五分钟时段' : '—')
+			])))
+		])));
+	}
+	form.addEventListener('submit', async event => {
+		event.preventDefault();
+		submit.disabled = true;
+		exportButton.disabled = true;
+		totals.textContent = '正在读取账单…';
+		try {
+			rows = ensure(await usageRange(device.mac, start.value, end.value)).days;
+			render();
+		} catch (error) {
+			totals.textContent = '查询失败 · ' + error.message;
+			exportButton.disabled = !rows.length;
+		} finally {
+			submit.disabled = false;
+		}
+	});
+	render();
+	return E('details', {'class':'fc-connection-section'}, [
+		E('summary', {}, '自定义日期与导出'),
+		form, totals, results,
+		E('p', {'class':'fc-muted'}, '最多查询 90 天。在线采样以五分钟时段计数，历史记录可能只包含已统计到的流量。')
+	]);
 }
 
 function connectionTable(connections) {
@@ -473,6 +532,7 @@ function createCenter(initial) {
 					title('h4','近七天用量'),
 					dayTotals(result.daily||[],state.day,changeDay)
 				]),
+				ledger(row, result.daily || [], state.day, changeDay),
 				E('details', {'class': 'fc-connection-section'}, [
 					E('summary', {}, '当前连接'),
 					connectionTable(result.connections)
