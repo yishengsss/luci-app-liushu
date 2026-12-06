@@ -107,7 +107,7 @@ function detailFacts(device, live, identity) {
 		['MAC 厂商', device.vendor || (device.private_mac ? '本地管理地址，无法按前缀识别' : '暂无厂商记录')],
 		[device.online ? 'IPv4' : '上次 IPv4', device.ipv4 || '—'],
 		[device.online ? 'IPv6' : '上次 IPv6', device.ipv6 || '—'],
-		['接入接口', device.online ? radio.interface || '—' : '—'],
+		['接入接口', device.online ? radio.interface || (live.lan_clients?.includes(device.mac) ? 'LAN 邻居（端口未知）' : '—') : '—'],
 		['无线网络', device.online ? radio.ssid || '—' : '—'],
 		['无线频率', device.online && radio.frequency ? radio.frequency + ' MHz' : '—'],
 		['信号', live.signal?.[device.mac] ? live.signal[device.mac] + ' dBm' : '—'],
@@ -119,7 +119,7 @@ function detailFacts(device, live, identity) {
 
 function devicePolicy(device, live, counts) {
 	const configured = !!(device.paused || device.upload || device.download);
-	const rates = device.online && live.counters_ready ? live.rates?.[device.mac] || [0, 0] : null;
+	const rates = device.online && live.counters_ready && !live.lan_clients?.includes(device.mac) ? live.rates?.[device.mac] || [0, 0] : null;
 	const directions = [['上传', 'upload', 0], ['下载', 'download', 1]];
 	const items = directions.map(([label, direction, index]) => {
 		const rate = device[direction];
@@ -325,6 +325,7 @@ function createCenter(initial) {
 				E('ul', {'class':'fc-logs'}, [
 					E('li', {}, '最近采样 · ' + (live.stamp ? stamp(live.stamp) : '暂无近期采样')),
 					E('li', {}, '受管接口 · ' + (live.interfaces?.join('、') || '当前采样未提供接口')),
+					E('li', {}, 'LAN 邻居 · ' + (live.neighbor_ready ? '已读取邻居表' : '当前采样未确认')),
 					E('li', {}, 'Wi-Fi 关联 · ' + (live.association_ready ? '已收到关联数据' : '当前采样未确认')),
 					E('li', {}, 'nftables 流量计数 · ' + (live.counters_ready ? '已读取收发计数' : '当前采样未确认'))
 				]),
@@ -575,7 +576,7 @@ function createCenter(initial) {
 				E('td', {'class': 'fc-address'}, [E('span', {}, (row.online || !(row.ipv4 || row.ipv6) ? '' : '上次 ') + (row.ipv4 || row.ipv6 || '—')), E('small', {}, row.mac)]),
 				E('td', {'class': 'fc-status'}, badge(row.online ? '在线' : '离线', row.online ? 'fc-green' : '')),
 				historical ? E('td', {'data-label':'最后活动'}, stamp(row.last_seen)) :
-					E('td', {'data-label':'下行 / 上行速率'}, [E('span', {'class':'fc-blue'}, '↓ ' + speed(rate[1])), E('small', {'class':'fc-green'}, '↑ ' + speed(rate[0]))]),
+					E('td', {'data-label':'下行 / 上行速率'}, state.live?.lan_clients?.includes(row.mac) ? '未采集' : [E('span', {'class':'fc-blue'}, '↓ ' + speed(rate[1])), E('small', {'class':'fc-green'}, '↑ ' + speed(rate[0]))]),
 				E('td', {'data-label':'当日用量'}, [E('strong', {}, bytes(down(row) + up(row))), E('small', {}, '↓ ' + bytes(down(row)) + ' · ↑ ' + bytes(up(row)))]),
 				E('td', {'class':'fc-policy'}, E('div',{'class':'fc-policy-layout'},[
 					E('div',{'class':'fc-policy-summary'},limits),

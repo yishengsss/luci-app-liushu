@@ -276,9 +276,18 @@ def collect_dhcp():
                 record_identity(conn, mac, 'DHCP 主机名' if name else '', 'DHCP 指纹' if kind else '')
 
 
-def identities(advertised):
+def lan_clients(neighbors):
+    return {
+        item['lladdr'].lower(): {}
+        for item in neighbors
+        if MAC.fullmatch(item.get('lladdr', '').lower()) and
+        'REACHABLE' in item.get('state', [])
+    }
+
+
+def identities(advertised, neighbors):
     result = defaultdict(dict)
-    for item in as_json('ip', '-j', 'neigh', 'show', 'dev', lan_device(), default=[]):
+    for item in neighbors:
         mac = item.get('lladdr', '').lower()
         ip = item.get('dst', '')
         if MAC.fullmatch(mac) and ip:
@@ -322,7 +331,7 @@ def read_runtime():
     return {}
 
 
-def update(conn, active, facts, deltas, now):
+def update(conn, active, facts, deltas, now, absence_known=True):
     known = {row['mac']: row for row in conn.execute('SELECT mac,online,last_seen FROM devices')}
     present = set(deltas)
     if active is not None:
@@ -339,7 +348,7 @@ def update(conn, active, facts, deltas, now):
         record_identity(conn, mac, info.get('name_source', ''), info.get('kind_source', ''))
         if online and (not state or not state['online']):
             conn.execute("INSERT INTO events(mac,stamp,action) VALUES(?,?,'online')", (mac, now))
-    if active is not None:
+    if active is not None and absence_known:
         for mac, state in known.items():
             if state['online'] and mac not in active:
                 conn.execute('UPDATE devices SET online=0 WHERE mac=?', (mac,))
@@ -462,16 +471,19 @@ def run():
                 delta = [max(0, totals.get(field, 0) - old.get(field, 0)) for field in FIELDS]
                 if any(delta):
                     deltas[mac] = delta
-        active, wifi = active_clients(interfaces)
+        associated, wifi = active_clients(interfaces)
+        neighbors = as_json('ip', '-j', 'neigh', 'show', 'dev', lan_device())
+        lan = lan_clients(neighbors or [])
+        active = {**lan, **(associated or {})}
         if now >= renew_discovery:
             try:
                 advertised = discover(lan_device())
             except OSError:
                 advertised = {}
             renew_discovery = now + 60
-        facts = identities(advertised)
+        facts = identities(advertised, neighbors or [])
         with database() as conn:
-            update(conn, active, facts, deltas, now)
+            update(conn, active, facts, deltas, now, absence_known=associated is not None and neighbors is not None)
             if now >= next_im:
                 observe_im(conn,facts)
                 next_im = now + 20
@@ -491,7 +503,9 @@ def run():
                        if isinstance(value.get('signal'), int) and value['signal'] < 0}
         write_runtime({'stamp': now, 'rates': rates, 'wifi': wifi, 'signal': signal_data,
                        'interfaces': interfaces, 'counters_ready': snapshot is not None,
-                       'association_ready': bool(interfaces) and active is not None})
+                       'association_ready': bool(interfaces) and associated is not None,
+                       'neighbor_ready': neighbors is not None,
+                       'lan_clients': sorted(lan.keys() - wifi.keys())})
         previous, generation, sampled = counters, current_generation, now
         time.sleep(max(0.1, SAMPLE - (time.monotonic() - started)))
 
@@ -539,7 +553,7 @@ def get_rows(conn, args):
                 row['kind'] = hint
                 row['kind_source'] = '根据近期访问的多个系统服务推测'
     live = read_runtime()
-    return {'day': day, 'devices': rows, 'live': {key: live[key] for key in ('stamp','rates','wifi','signal','interfaces','counters_ready','association_ready') if key in live}}
+    return {'day': day, 'devices': rows, 'live': {key: live[key] for key in ('stamp','rates','wifi','signal','interfaces','counters_ready','association_ready','neighbor_ready','lan_clients') if key in live}}
 
 
 def get_detail(conn, args):
