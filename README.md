@@ -10,7 +10,7 @@
 [![Platform: OpenWrt](https://img.shields.io/badge/Platform-OpenWrt-0284c7)](#安装)
 [![Interface: LuCI](https://img.shields.io/badge/Interface-LuCI-334155)](#功能)
 
-[快速安装](#ssh-自动部署) · [功能一览](#功能) · [配置与识别范围](#配置与识别范围)
+[快速安装](#ssh-自动部署) · [已有版本升级](docs/UPGRADE.md) · [功能一览](#功能) · [配置与识别范围](#配置与识别范围)
 
 </div>
 
