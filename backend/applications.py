@@ -258,4 +258,4 @@ def im_tick(conn, entries, macs, available, close_missing=True):
             conn.execute('INSERT INTO im_activity(mac,app,started,seen) VALUES(?,?,?,?)',(mac,app,now,now))
     for row in previous.values():
         if close_missing and now-row['seen']>=600:
-            conn.execute('UPDATE im_activity SET ended=? WHERE id=?',(now,row['id']))
+            conn.execute('UPDATE im_activity SET ended=? WHERE id=?',(now,row['id']))  
